@@ -17,14 +17,24 @@ final class CurrencyService: ObservableObject {
 
     func refreshIfNeeded() async {
         if let last = defaults.object(forKey: Self.dateKey) as? Date, Date().timeIntervalSince(last) < 86_400 { return }
-        guard let url = URL(string: "https://open.er-api.com/v6/latest/USD"),
-              let result = try? await URLSession.shared.data(from: url),
-              let json = try? JSONSerialization.jsonObject(with: result.0) as? [String: Any],
-              let rates = json["rates"] as? [String: Double],
-              let eur = rates["EUR"] else { return }
+        var rate = await Self.fetchEURRate(from: "https://open.er-api.com/v6/latest/USD", timeout: 60)
+        if rate == nil {
+            // Same JSON shape; only asked when the first source fails.
+            rate = await Self.fetchEURRate(from: "https://allratestoday.com/api/open/latest/USD", timeout: 15)
+        }
+        guard let eur = rate else { return }
         eurRate = eur
         defaults.set(eur, forKey: Self.rateKey)
         defaults.set(Date(), forKey: Self.dateKey)
+    }
+
+    private nonisolated static func fetchEURRate(from source: String, timeout: TimeInterval) async -> Double? {
+        guard let url = URL(string: source),
+              let result = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: timeout)),
+              let json = try? JSONSerialization.jsonObject(with: result.0) as? [String: Any],
+              let rates = json["rates"] as? [String: Double],
+              let eur = rates["EUR"] else { return nil }
+        return eur
     }
 
     func format(_ usd: Double, currency: DisplayCurrency, language: AppLanguage) -> String {
